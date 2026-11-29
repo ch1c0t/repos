@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+jobs:
+  ruby-gem-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: "1.22"
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ch1c0t/scen
+          path: fixtures/scen
+
+      - name: Build repos
+        run: crystal build src/bin/repos.cr --error-trace -o "$RUNNER_TEMP/repos"
+
+      - name: Install scen through repos
+        env:
+          REPOS_CONFIG_TREE: ${{ runner.temp }}/repos-tree.yml
+          REPOS_ROOT: ${{ runner.temp }}/repos-root
+        run: |
+          mkdir -p "$REPOS_ROOT/github/ch1c0t"
+          cp -a fixtures/scen "$REPOS_ROOT/github/ch1c0t/scen"
+          printf 'github:\n  ch1c0t:\n    scen: null\n' > "$REPOS_CONFIG_TREE"
+
+          "$RUNNER_TEMP/repos" build
+
+          test -L "$HOME/.local/bin/scen"
+          test -x "$HOME/.local/bin/scen"
+          "$HOME/.local/bin/scen" --version

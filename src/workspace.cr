@@ -38,7 +38,7 @@ class Workspace
   
     module LinkExecutables
       private def link_executables
-        bin_dir = @path / "bin"
+        bin_dir = executable_directory
         return unless Dir.exists?(bin_dir)
       
         Dir.children(bin_dir).each do |executable|
@@ -53,7 +53,7 @@ class Workspace
             File.delete(link_path)
           end
       
-          puts "🔗 Linking: #{link_path} -> bin/#{executable}"
+          puts "🔗 Linking: #{link_path} -> #{source_file}"
           File.symlink(source_file, link_path)
         end
       end
@@ -66,6 +66,10 @@ class Workspace
       
       def initialize(@path : Path, @target_bin_dir : Path)
         @name = @path.basename
+      end
+
+      private def executable_directory : Path
+        @path / "bin"
       end
     end
   
@@ -83,23 +87,23 @@ class Workspace
     end
   
     module UpToDate
-      # Checks if the binaries inside bin/ are newer than the latest git commit
+      # Checks if installed executables are newer than the latest git commit
       def up_to_date? : Bool
-        bin_dir = @path / "bin"
+        bin_dir = executable_directory
         return false unless Dir.exists?(bin_dir)
       
-        # Get all actual executable files in the bin directory
+        # Get all actual executable files in the executable directory
         executables = Dir.children(bin_dir).map { |f| bin_dir / f }.select { |f| File.file?(f) && File::Info.executable?(f) }
         return false if executables.empty?
       
-        # Find the oldest executable timestamp in the bin directory
+        # Find the oldest executable timestamp
         oldest_bin_time = executables.map { |f| File.info(f).modification_time.to_unix }.min
       
         # Fetch the timestamp of the last git commit
         last_commit_time = get_last_commit_timestamp
         return false if last_commit_time.nil?
       
-        # If the oldest binary is newer than (or equal to) the last commit, it is up to date
+        # If the oldest executable is newer than (or equal to) the last commit, it is up to date
         oldest_bin_time >= last_commit_time
       end
       
@@ -251,6 +255,66 @@ class Workspace
     
       # If node_modules or package-lock.json was modified after the last commit, it's up to date
       node_target_time >= last_commit_time
+    end
+  end
+
+  class RubyGemProject < Project
+    def self.detect?(path : Path) : Bool
+      File.exists?(path / "Gemfile") &&
+        Dir.glob((path / "*.gemspec").to_s).size == 1
+    end
+    
+    def build : Bool
+      puts "💎 Identified as a Ruby gem project using Bundler and RubyGems"
+
+      puts "🛠️  Running bundle install..."
+      unless run_cmd("bundle", ["install"])
+        puts "❌ 'bundle install' failed"
+        return false
+      end
+
+      gemspecs = Dir.glob((@path / "*.gemspec").to_s)
+      unless gemspec = gemspecs.first?
+        puts "❌ No gemspec found"
+        return false
+      end
+
+      install_dir = ruby_install_directory
+      bin_dir = executable_directory
+      Dir.mkdir_p(bin_dir)
+
+      gem_file = install_dir / "#{@name}.gem"
+
+      puts "🛠️  Building the local gem..."
+      unless run_cmd("gem", ["build", gemspec, "--output", gem_file.to_s])
+        puts "❌ 'gem build' failed"
+        return false
+      end
+
+      puts "🛠️  Installing the local gem for the current user..."
+      if run_cmd("gem", [
+           "install",
+           "--user-install",
+           "--no-document",
+           "--force",
+           "--bindir",
+           bin_dir.to_s,
+           gem_file.to_s,
+         ])
+        puts "✅ Ruby gem installation successful"
+        true
+      else
+        puts "❌ 'gem install' failed"
+        false
+      end
+    end
+
+    private def ruby_install_directory : Path
+      Path.home / ".cache" / "repos" / @path.to_s.gsub("/", "_")
+    end
+
+    private def executable_directory : Path
+      ruby_install_directory / "bin"
     end
   end
 end
