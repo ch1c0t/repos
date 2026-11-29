@@ -18,8 +18,8 @@ def build : Bool
     return false
   end
 
-  install_dir = @path / ".repos"
-  bin_dir = install_dir / "bin"
+  install_dir = ruby_install_directory
+  bin_dir = executable_directory
   Dir.mkdir_p(bin_dir)
 
   gem_file = install_dir / "#{@name}.gem"
@@ -48,6 +48,10 @@ def build : Bool
   end
 end
 
+private def ruby_install_directory : Path
+  Path.home / ".cache" / "repos" / @path.to_s.gsub("/", "_")
+end
+
 private def executable_directory : Path
-  @path / ".repos" / "bin"
+  ruby_install_directory / "bin"
 end
